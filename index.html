@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Apex Wilds: Ultimate Realistic Survival</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;900&family=Oswald:wght@700&display=swap');
+        
+        body, html { 
+            margin: 0; padding: 0; overflow: hidden; 
+            background: #05070a; font-family: 'Inter', sans-serif; 
+            color: white; user-select: none; touch-action: none; 
+        }
+        canvas { display: block; }
+        
+        #ui-wrapper { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            pointer-events: none; z-index: 50; 
+        }
+        .interactive { pointer-events: auto; }
+        
+        #crosshair {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 4px; height: 4px; background: rgba(255,255,255,0.8); 
+            border-radius: 50%; z-index: 60; box-shadow: 0 0 10px white;
+        }
+
+        .slot { 
+            width: 70px; height: 70px; background: rgba(0,0,0,0.85); 
+            border: 1px solid rgba(255,255,255,0.1); position: relative; 
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+            border-radius: 12px;
+        }
+        .slot.active { 
+            border: 2px solid #fff; transform: scale(1.1) translateY(-15px); 
+            background: rgba(40,40,40,0.95); box-shadow: 0 15px 40px rgba(0,0,0,0.9); 
+        }
+        .slot-num { position: absolute; top: 4px; left: 6px; font-size: 10px; font-weight: 900; opacity: 0.5; }
+
+        #minimap-container {
+            position: absolute; top: 30px; left: 30px; width: 200px; height: 200px;
+            background: rgba(0,0,0,0.9); border: 2px solid rgba(255,255,255,0.1);
+            border-radius: 100px; overflow: hidden; pointer-events: auto;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+        
+        .action-popup {
+            position: absolute; top: 25%; left: 50%; transform: translate(-50%, -50%);
+            font-family: 'Oswald', sans-serif; font-size: 2.5rem; text-transform: uppercase; font-style: italic;
+            animation: popup 2.5s ease-out forwards; pointer-events: none;
+            text-shadow: 0 0 20px rgba(0,0,0,1);
+        }
+        @keyframes popup {
+            0% { opacity: 0; transform: translate(-50%, 20px) scale(0.8); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
+            85% { opacity: 1; }
+            100% { opacity: 0; transform: translate(-50%, -100px) scale(1); }
+        }
+
+        #vitals { position: absolute; bottom: 40px; left: 40px; width: 320px; }
+        .bar-group { background: rgba(0,0,0,0.7); padding: 15px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.05); backdrop-filter: blur(10px); }
+        .bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+        .bar-fill { height: 100%; transition: width 0.3s ease; }
+
+        .stat-chip { background: rgba(255,255,255,0.05); padding: 6px 14px; border-radius: 8px; font-size: 11px; font-weight: 900; letter-spacing: 0.1em; }
+    </style>
+</head>
+<body>
+
+<div id="crosshair"></div>
+<div id="popups"></div>
+
+<!-- Initial Setup Screen -->
+<div id="setup-screen" class="fixed inset-0 bg-[#05070a] flex flex-col items-center justify-center z-[1000]">
+    <div class="mb-16 text-center">
+        <h1 class="text-9xl font-black italic tracking-tighter text-white select-none">APEX <span class="text-yellow-500">WILDS</span></h1>
+        <p class="text-gray-400 tracking-[0.8em] text-[10px] uppercase font-black opacity-60">Realistic Survival Protocol Active</p>
+    </div>
+    <button onclick="startGame()" class="group relative px-20 py-6 overflow-hidden bg-white text-black font-black uppercase tracking-[0.3em] transition-all hover:scale-105 active:scale-95 shadow-2xl">
+        <span class="relative z-10">Start Simulation</span>
+        <div class="absolute inset-0 bg-yellow-500 -translate-x-full group-hover:translate-x-0 transition-transform duration-500"></div>
+    </button>
+</div>
+
+<div id="ui-wrapper">
+    <div id="minimap-container">
+        <canvas id="minimap-canvas"></canvas>
+    </div>
+
+    <div id="vitals">
+        <div class="bar-group">
+            <div class="flex justify-between text-[9px] font-black tracking-widest uppercase mb-1">
+                <span>Biological Integrity</span>
+                <span id="hp-txt">100%</span>
+            </div>
+            <div class="bar"><div id="hp-bar" class="bar-fill bg-white w-full"></div></div>
+            
+            <div class="flex justify-between text-[9px] font-black tracking-widest uppercase mb-1">
+                <span>Hydration Level</span>
+                <span id="water-txt">100%</span>
+            </div>
+            <div class="bar"><div id="water-bar" class="bar-fill bg-blue-500 w-full"></div></div>
+
+            <div id="inventory-stats" class="flex gap-3 mt-4">
+                <div class="stat-chip text-yellow-500">WOOD: <span id="res-wood">15</span></div>
+                <div class="stat-chip text-blue-400">SCRAP: <span id="res-iron">0</span></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="absolute top-10 right-10 flex flex-col items-end">
+        <div class="text-7xl font-black italic tracking-tighter" id="time-val">10:00</div>
+        <div class="text-[11px] tracking-[0.6em] text-yellow-500 font-black uppercase opacity-90">Day Cycle <span id="day-val">1</span></div>
+    </div>
+
+    <div class="absolute bottom-10 left-1/2 -translate-x-1/2 flex flex-col items-center gap-6">
+        <div id="interact-hint" class="bg-white text-black px-10 py-3 text-[12px] font-black tracking-[0.4em] uppercase opacity-0 transition-all transform translate-y-4 shadow-2xl">Press [F] to Scavenge</div>
+        <div class="flex gap-4 p-5 bg-black/60 backdrop-blur-2xl border border-white/10 rounded-2xl interactive shadow-2xl" id="hotbar">
+            <!-- Slots -->
+            <div class="slot" data-index="0"></div>
+            <div class="slot" data-index="1"></div>
+            <div class="slot" data-index="2"></div>
+            <div class="slot" data-index="3"></div>
+            <div class="slot" data-index="4"></div>
+            <div class="slot" data-index="5"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * APEX WILDS: ULTIMATE SURVIVAL BUILD
+ */
+
+const RARITIES = {
+    COMMON: { name: 'Common', color: '#ffffff', mult: 1.0 },
+    RARE: { name: 'Rare', color: '#3b82f6', mult: 1.6 },
+    EPIC: { name: 'Epic', color: '#a855f7', mult: 2.5 },
+    LEGENDARY: { name: 'Legendary', color: '#fbbf24', mult: 4.5 }
+};
+
+const INITIAL_LOADOUT = [
+    { name: 'Tactical Blade', icon: '⚔️', type: 'weapon', rarity: RARITIES.COMMON, damage: 15 },
+    { name: 'High-Power Torch', icon: '🔦', type: 'tool', rarity: RARITIES.COMMON },
+    { name: 'Dried Rations', icon: '🍱', type: 'food', rarity: RARITIES.COMMON, recovery: 25 },
+    { name: 'Wood Shelter', icon: '🏗️', type: 'blueprint', rarity: RARITIES.RARE, cost: 20, time: 10 },
+    { name: 'Med-Kit', icon: '💉', type: 'med', rarity: RARITIES.EPIC, recovery: 50 },
+    { name: 'Empty Slot', icon: '', type: 'none', rarity: RARITIES.COMMON }
+];
+
+class GameEngine {
+    constructor() {
+        this.isStarted = false;
+        this.time = 0.416; // 10:00 AM
+        this.day = 1;
+        this.input = {};
+        
+        this.player = {
+            hp: 100,
+            water: 100,
+            hunger: 100,
+            pos: new THREE.Vector3(0, 0, 0),
+            res: { wood: 15, scrap: 0 },
+            inv: [...INITIAL_LOADOUT],
+            active: 0
+        };
+
+        // Fortnite-style "Tight" Over-The-Shoulder Camera
+        this.cam = { 
+            phi: 1.45, 
+            theta: 0, 
+            dist: 4.2, 
+            smoothTheta: 0, 
+            offsetX: 1.4, 
+            offsetY: 2.0 
+        };
+        
+        this.objs = [];
+        this.blueprints = [];
+        this.init();
+    }
+
+    init() {
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x87ceeb);
+        this.scene.fog = new THREE.FogExp2(0x111115, 0.03);
+
+        this.camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 2500);
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        document.body.appendChild(this.renderer.domElement);
+
+        this.clock = new THREE.Clock();
+
+        this.createCharacterRig();
+        this.generateEnvironment();
+        this.setupLighting();
+        this.setupMinimap();
+        this.bindEvents();
+    }
+
+    createCharacterRig() {
+        this.rig = new THREE.Group();
+        const matClothes = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 });
+        const matSkin = new THREE.MeshStandardMaterial({ color: 0xc29979, roughness: 0.5 });
+
+        // Torso
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.35), matClothes);
+        torso.position.y = 1.3;
+        torso.castShadow = true;
+        this.rig.add(torso);
+
+        // Head
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.28, 0.25), matSkin);
+        head.position.y = 1.85;
+        head.castShadow = true;
+        this.rig.add(head);
+
+        // Arms & Weapon Hand
+        const armGeo = new THREE.BoxGeometry(0.15, 0.7, 0.15);
+        this.lArm = new THREE.Mesh(armGeo, matClothes);
+        this.lArm.position.set(-0.4, 1.4, 0);
+        this.rig.add(this.lArm);
+
+        this.rArm = new THREE.Mesh(armGeo, matClothes);
+        this.rArm.position.set(0.4, 1.4, 0);
+        this.rig.add(this.rArm);
+
+        // The Weapon Model
+        this.weaponModel = new THREE.Group();
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.2, 0.15), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.9, roughness: 0.1 }));
+        blade.position.y = -0.6;
+        this.weaponModel.add(blade);
+        this.weaponModel.position.set(0, -0.3, 0);
+        this.rArm.add(this.weaponModel);
+
+        // Legs
+        const legGeo = new THREE.BoxGeometry(0.22, 0.9, 0.25);
+        this.lLeg = new THREE.Mesh(legGeo, matClothes);
+        this.lLeg.position.set(-0.18, 0.45, 0);
+        this.rig.add(this.lLeg);
+
+        this.rLeg = new THREE.Mesh(legGeo, matClothes);
+        this.rLeg.position.set(0.18, 0.45, 0);
+        this.rig.add(this.rLeg);
+
+        this.scene.add(this.rig);
+    }
+
+    setupLighting() {
+        this.ambient = new THREE.AmbientLight(0xffffff, 0.4);
+        this.scene.add(this.ambient);
+
+        this.sun = new THREE.DirectionalLight(0xfff5e1, 1.5);
+        this.sun.position.set(100, 200, 100);
+        this.sun.castShadow = true;
+        this.sun.shadow.mapSize.width = 2048;
+        this.sun.shadow.mapSize.height = 2048;
+        this.scene.add(this.sun);
+    }
+
+    generateEnvironment() {
+        // Ground
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(2000, 2000),
+            new THREE.MeshStandardMaterial({ color: 0x1a1c12, roughness: 1 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        this.scene.add(ground);
+
+        // Woods
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b1d12 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x142114 });
+        for(let i=0; i<600; i++) {
+            const tree = new THREE.Group();
+            const h = 8 + Math.random() * 12;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.4, h), trunkMat);
+            trunk.position.y = h/2;
+            tree.add(trunk);
+            const leaves = new THREE.Mesh(new THREE.ConeGeometry(3, h/1.5, 6), leafMat);
+            leaves.position.y = h;
+            tree.add(leaves);
+            
+            const dist = 30 + Math.random() * 400;
+            const angle = Math.random() * Math.PI * 2;
+            tree.position.set(Math.cos(angle)*dist, 0, Math.sin(angle)*dist);
+            tree.castShadow = true;
+            tree.userData = { type: 'tree' };
+            this.scene.add(tree);
+            this.objs.push(tree);
+        }
+
+        // Supply Crates
+        for(let i=0; i<40; i++) {
+            const crate = new THREE.Mesh(
+                new THREE.BoxGeometry(1.5, 1.5, 1.5),
+                new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.5 })
+            );
+            crate.position.set((Math.random()-0.5)*300, 0.75, (Math.random()-0.5)*300);
+            crate.userData = { type: 'supply', rarity: this.rollRarity() };
+            crate.castShadow = true;
+            this.scene.add(crate);
+            this.objs.push(crate);
+        }
+    }
+
+    rollRarity() {
+        const r = Math.random();
+        if(r > 0.98) return RARITIES.LEGENDARY;
+        if(r > 0.90) return RARITIES.EPIC;
+        if(r > 0.70) return RARITIES.RARE;
+        return RARITIES.COMMON;
+    }
+
+    bindEvents() {
+        window.addEventListener('keydown', e => {
+            this.input[e.code] = true;
+            if(e.code.startsWith('Digit')) {
+                const idx = parseInt(e.code.slice(-1)) - 1;
+                if(idx >= 0 && idx < 6) this.player.active = idx;
+            }
+            if(e.code === 'KeyF') this.scavenge();
+        });
+        window.addEventListener('keyup', e => this.input[e.code] = false);
+
+        window.addEventListener('mousemove', e => {
+            if(document.pointerLockElement === document.body) {
+                this.cam.theta -= e.movementX * 0.002;
+                this.cam.phi = Math.max(0.2, Math.min(Math.PI - 0.7, this.cam.phi + e.movementY * 0.002));
+            }
+        });
+
+        window.addEventListener('mousedown', () => {
+            if(document.pointerLockElement === document.body) this.useActiveItem();
+        });
+    }
+
+    useActiveItem() {
+        const item = this.player.inv[this.player.active];
+        if(!item || item.type === 'none') return;
+
+        if(item.type === 'weapon') {
+            this.playAttackAnim();
+            this.triggerFeedback(`${item.name} Used`, item.rarity.color);
+        } else if(item.type === 'blueprint') {
+            if(this.player.res.wood >= item.cost) {
+                this.placeBuilding(item);
+            } else {
+                this.triggerFeedback("Insufficient Wood", "#ff4444");
+            }
+        } else if(item.type === 'food' || item.type === 'med') {
+            this.player.hp = Math.min(100, this.player.hp + (item.recovery || 0));
+            this.player.water = Math.min(100, this.player.water + 10);
+            this.triggerFeedback(`Consumed ${item.name}`, "#4ade80");
+            this.player.inv[this.player.active] = { name: 'Empty Slot', icon: '', type: 'none', rarity: RARITIES.COMMON };
+        }
+    }
+
+    playAttackAnim() {
+        const start = Date.now();
+        const duration = 250;
+        const anim = () => {
+            const elapsed = Date.now() - start;
+            const t = Math.min(elapsed / duration, 1);
+            const swing = Math.sin(t * Math.PI);
+            this.rArm.rotation.x = -swing * 2.5;
+            if(t < 1) requestAnimationFrame(anim);
+            else this.rArm.rotation.x = 0;
+        };
+        anim();
+    }
+
+    placeBuilding(config) {
+        const bp = new THREE.Mesh(
+            new THREE.BoxGeometry(6, 5, 6),
+            new THREE.MeshStandardMaterial({ color: 0x00ffff, transparent: true, opacity: 0.3, wireframe: true })
+        );
+        const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(this.rig.quaternion);
+        bp.position.copy(this.rig.position).add(fwd.multiplyScalar(8));
+        bp.position.y = 2.5;
+        bp.userData = { type: 'building', progress: 0, target: config.time };
+        this.scene.add(bp);
+        this.blueprints.push(bp);
+        this.player.res.wood -= config.cost;
+        this.triggerFeedback("Assembly Commenced", "#00ffff");
+    }
+
+    scavenge() {
+        const ray = new THREE.Raycaster();
+        const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(this.rig.quaternion);
+        ray.set(this.rig.position, fwd);
+        const hits = ray.intersectObjects(this.objs, true);
+        
+        if(hits.length > 0 && hits[0].distance < 8) {
+            let target = hits[0].object;
+            while(target.parent && !target.userData.type) target = target.parent;
+            
+            if(target.userData.type === 'supply') {
+                const rar = target.userData.rarity;
+                this.player.res.scrap += 15;
+                this.triggerFeedback(`Found ${rar.name} Salvage`, rar.color);
+                this.scene.remove(target);
+                this.objs = this.objs.filter(o => o !== target);
+            }
+        }
+    }
+
+    triggerFeedback(txt, color) {
+        const p = document.createElement('div');
+        p.className = 'action-popup';
+        p.innerText = txt;
+        p.style.color = color;
+        document.getElementById('popups').appendChild(p);
+        setTimeout(() => p.remove(), 2500);
+    }
+
+    setupMinimap() {
+        this.mapCanvas = document.getElementById('minimap-canvas');
+        this.mapCtx = this.mapCanvas.getContext('2d');
+    }
+
+    update(dt) {
+        if(!this.isStarted) return;
+
+        // Survival Degeneration
+        this.player.water -= dt * 0.15;
+        if(this.player.water <= 0) this.player.hp -= dt * 0.5;
+
+        // Time Cycle
+        this.time += dt / 1500;
+        if(this.time >= 1) { this.time = 0; this.day++; }
+        const intensity = Math.max(0.1, Math.sin(this.time * Math.PI * 2) * 2.0);
+        this.sun.intensity = intensity;
+        this.scene.fog.color.setHSL(0.6, 0.2, Math.max(0.02, intensity * 0.1));
+
+        // Movement
+        const speed = this.input['ShiftLeft'] ? 16 : 9;
+        const vel = new THREE.Vector3();
+        if(this.input['KeyW']) vel.z -= 1;
+        if(this.input['KeyS']) vel.z += 1;
+        if(this.input['KeyA']) vel.x -= 1;
+        if(this.input['KeyD']) vel.x += 1;
+
+        if(vel.length() > 0) {
+            vel.normalize().applyAxisAngle(new THREE.Vector3(0,1,0), this.cam.theta);
+            this.player.pos.addScaledVector(vel, speed * dt);
+            this.rig.rotation.y = Math.atan2(vel.x, vel.z);
+            
+            const walk = Math.sin(Date.now() * 0.015) * 0.7;
+            this.lLeg.rotation.x = walk; this.rLeg.rotation.x = -walk;
+            this.lArm.rotation.x = -walk * 0.5; this.rArm.rotation.x = walk * 0.5;
+        } else {
+            this.lLeg.rotation.x = this.rLeg.rotation.x = 0;
+            this.lArm.rotation.x = this.rArm.rotation.x = 0;
+        }
+        this.rig.position.copy(this.player.pos);
+
+        // Camera Update
+        this.cam.smoothTheta += (this.cam.theta - this.cam.smoothTheta) * 0.15;
+        const offset = new THREE.Vector3(
+            this.cam.dist * Math.sin(this.cam.phi) * Math.sin(this.cam.smoothTheta),
+            this.cam.dist * Math.cos(this.cam.phi) + this.cam.offsetY,
+            this.cam.dist * Math.sin(this.cam.phi) * Math.cos(this.cam.smoothTheta)
+        );
+        const side = new THREE.Vector3(1,0,0).applyAxisAngle(new THREE.Vector3(0,1,0), this.cam.smoothTheta);
+        offset.addScaledVector(side, this.cam.offsetX);
+        
+        this.camera.position.copy(this.player.pos).add(offset);
+        this.camera.lookAt(this.player.pos.clone().add(new THREE.Vector3(0, 1.8, 0)).addScaledVector(side, this.cam.offsetX * 0.5));
+
+        // Building construction
+        this.blueprints.forEach(b => {
+            if(b.userData.progress < b.userData.target) {
+                b.userData.progress += dt;
+                b.material.opacity = 0.2 + (b.userData.progress / b.userData.target) * 0.6;
+                if(b.userData.progress >= b.userData.target) {
+                    b.material.wireframe = false; b.material.color.setHex(0x333333);
+                }
+            }
+        });
+
+        this.drawMinimap();
+        this.updateUI();
+    }
+
+    drawMinimap() {
+        const ctx = this.mapCtx;
+        ctx.fillStyle = "rgba(0,0,0,0.8)";
+        ctx.fillRect(0,0,200,200);
+        ctx.strokeStyle = "rgba(255,255,255,0.1)";
+        ctx.strokeRect(0,0,200,200);
+        
+        this.objs.forEach(o => {
+            const dx = (o.position.x - this.player.pos.x) * 0.5;
+            const dz = (o.position.z - this.player.pos.z) * 0.5;
+            if(Math.abs(dx) < 100 && Math.abs(dz) < 100) {
+                ctx.fillStyle = o.userData.type === 'supply' ? "#fbbf24" : "#1e291b";
+                ctx.fillRect(100+dx-2, 100+dz-2, 4, 4);
+            }
+        });
+        ctx.fillStyle = "white"; ctx.fillRect(98, 98, 4, 4);
+    }
+
+    updateUI() {
+        document.getElementById('hp-bar').style.width = `${this.player.hp}%`;
+        document.getElementById('hp-txt').innerText = `${Math.ceil(this.player.hp)}%`;
+        document.getElementById('water-bar').style.width = `${this.player.water}%`;
+        document.getElementById('water-txt').innerText = `${Math.ceil(this.player.water)}%`;
+        
+        const h = Math.floor(this.time * 24);
+        const m = Math.floor((this.time * 24 % 1) * 60);
+        document.getElementById('time-val').innerText = `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}`;
+        document.getElementById('day-val').innerText = this.day;
+        document.getElementById('res-wood').innerText = this.player.res.wood;
+        document.getElementById('res-iron').innerText = this.player.res.scrap;
+
+        document.querySelectorAll('.slot').forEach((s, i) => {
+            const item = this.player.inv[i];
+            s.innerHTML = `
+                <div class="slot-num">${i+1}</div>
+                <div class="flex flex-col items-center justify-center h-full gap-1">
+                    <span class="text-2xl">${item.icon}</span>
+                    <span style="font-size:7px; color:${item.rarity.color}" class="font-black uppercase tracking-tighter">${item.rarity.name}</span>
+                </div>
+            `;
+            s.className = `slot ${i === this.player.active ? 'active' : ''}`;
+        });
+    }
+
+    loop() {
+        this.update(Math.min(this.clock.getDelta(), 0.1));
+        this.renderer.render(this.scene, this.camera);
+        requestAnimationFrame(() => this.loop());
+    }
+}
+
+function startGame() {
+    document.getElementById('setup-screen').style.display = 'none';
+    const game = new GameEngine();
+    game.isStarted = true;
+    document.body.requestPointerLock();
+    game.loop();
+}
+</script>
+</body>
+</html>
